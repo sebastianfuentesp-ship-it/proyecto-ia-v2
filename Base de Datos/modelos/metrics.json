@@ -1,0 +1,26 @@
+{
+    "records_procesados": 10134,
+    "excluded_iso_a0": [
+        "NIC"
+    ],
+    "external_data": {
+        "infodengue_brazil_capitals": true
+    },
+    "r2_xgb": 0.7825,
+    "mae_xgb": 6.9155,
+    "r2_hgb": 0.7988,
+    "mae_hgb": 6.9214,
+    "r2_country_xgb": 0.7824,
+    "mae_country_xgb": 7.1896,
+    "r2_lstm": 0.5974,
+    "mae_lstm": 9.8262,
+    "r2_ensemble": 0.8083,
+    "mae_ensemble": 6.8513,
+    "ensemble_w_xgb": 0.36,
+    "ensemble_w_lstm": 0.14,
+    "ensemble_weights": {
+        "country_xgb": 0.36,
+        "hgb": 0.5,
+        "lstm": 0.14
+    }
+}

@@ -1,0 +1,24 @@
+# Credenciales — nunca commitear
+.env
+
+# Ignorar datasets masivos
+Base de Datos/datos_crudos/Temporal_extract_V1_3.csv
+
+# Ignorar documentos Word
+*.docx
+# Modelos pesados
+Base de Datos/modelos/*.pkl
+
+# Zips/datasets pesados de SINAN Brazil
+Base de Datos/datos_crudos/sinan_brazil/*.zip
+# Ignorar caches de compilacion y temporales
+__pycache__/
+*.pyc
+temp_skills/
+.gemini/
+.system_generated/
+
+# Ignorar archivos del sistema operativo
+Thumbs.db
+Desktop.ini
+.DS_Store
