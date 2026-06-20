@@ -94,7 +94,7 @@ export default function App() {
     doc.text(`Generado: ${fecha}`, 14, 31);
 
     // Métricas del sistema
-    let metrics = { records: "10,134", r2_xgb: "78.25%", r2_country_xgb: "78.24%", r2_lstm: "59.74%", r2_ens: "80.83%", mae: "6.85" };
+    let metrics = { records: "7,350", r2_xgb: "82.17%", r2_country_xgb: "79.99%", r2_lstm: "60.79%", r2_ens: "85.12%", mae: "7.78" };
     try {
       const r = await fetch(`${API_URL}/api/metrics`);
       if (r.ok) {
@@ -118,11 +118,11 @@ export default function App() {
       head: [["Indicador", "Valor"]],
       body: [
         ["Registros históricos procesados", `${metrics.records} obs. (2014–2022)`],
-        ["Países en América Latina", "18 países"],
+        ["Países del modelo principal", "5 países sudamericanos"],
         ["R2 - Agente 3 (XGBoost global)", metrics.r2_xgb],
         ["R2 - Agente 3 (XGBoost por pais)", metrics.r2_country_xgb],
         ["R2 - Agente 4 (LSTM PyTorch)", metrics.r2_lstm],
-        ["R2 - Ensemble Final (country XGBoost + LSTM)", metrics.r2_ens],
+        ["R2 - Modelo final champion (HGB + residuales)", metrics.r2_ens],
         ["MAE Ensemble", `${metrics.mae} casos/100k hab.`],
       ],
       headStyles: { fillColor: PRIMARY },
@@ -408,8 +408,8 @@ export default function App() {
                 <p className="font-bold text-primary text-label-md">¿Qué significan las métricas?</p>
                 <ul className="text-body-md text-on-surface-variant mt-xs space-y-sm list-disc pl-md">
                   <li><strong>Tasa de Incidencia:</strong> Número de casos registrados de dengue por cada 100,000 habitantes.</li>
-                  <li><strong>R² (Coeficiente de Determinación):</strong> Porcentaje de variabilidad de los datos explicado por el modelo. A mayor R², mayor fidelidad predictiva (~80.83% para el ensemble sin Nicaragua).</li>
-                  <li><strong>MAE (Error Absoluto Medio):</strong> Promedio de las desviaciones absolutas entre la predicción y el caso real (~6.85 casos/100k hab. para el Ensemble).</li>
+                  <li><strong>R² (Coeficiente de Determinación):</strong> Porcentaje de variabilidad de los datos explicado por el modelo. A mayor R², mayor fidelidad predictiva (~85.12% para HGB + residuales regionales).</li>
+                  <li><strong>MAE (Error Absoluto Medio):</strong> Promedio de las desviaciones absolutas entre la predicción y el caso real (~7.78 casos/100k hab. para el modelo final).</li>
                 </ul>
               </div>
               <div className="border-t border-outline-variant pt-md">

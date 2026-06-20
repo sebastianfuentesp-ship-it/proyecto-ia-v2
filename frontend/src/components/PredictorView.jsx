@@ -330,12 +330,18 @@ export default function PredictorView({
 
   const getRisk = (r) => riskStyles[r?.nivel] || riskStyles.Normal;
 
-  // Ensemble statistics (XGBoost + LSTM)
+  // Ensemble statistics (XGBoost + HGB + LSTM)
   const allPreds = result
-    ? [result.prediccion_ml, result.prediccion_lstm].filter(v => v != null)
+    ? [
+        result.prediccion_ml,
+        result.prediccion_hgb,
+        result.prediccion_hgb_log_peak,
+        result.prediccion_hgb_sqrt_peak,
+        result.prediccion_lstm,
+      ].filter(v => v != null)
     : [];
-  const ensembleVariance = allPreds.length === 2
-    ? Math.abs(allPreds[0] - allPreds[1]).toFixed(1)
+  const ensembleVariance = allPreds.length >= 2
+    ? (Math.max(...allPreds) - Math.min(...allPreds)).toFixed(1)
     : "—";
 
   const confidence = result && allPreds.length > 0
@@ -573,7 +579,7 @@ export default function PredictorView({
                   <div className="bg-white dark:bg-zinc-900 border-l-4 border-l-outline-variant border border-outline-variant rounded-lg p-lg flex flex-col justify-between h-48 opacity-50">
                     <div className="flex justify-between items-start">
                       <div>
-                        <p className="text-label-md text-on-surface-variant">Agente ML · R²=71.9%</p>
+                        <p className="text-label-md text-on-surface-variant">Agente ML · R²=82.17%</p>
                         <h4 className="text-headline-md text-primary font-bold">XGBoost</h4>
                       </div>
                       <span className="material-symbols-outlined text-outline">analytics</span>
@@ -586,7 +592,7 @@ export default function PredictorView({
                   <div className="bg-white dark:bg-zinc-900 border-l-4 border-l-outline-variant border border-outline-variant rounded-lg p-lg flex flex-col justify-between h-48 opacity-50">
                     <div className="flex justify-between items-start">
                       <div>
-                        <p className="text-label-md text-on-surface-variant">Agente Seq. · R²=76.5%</p>
+                        <p className="text-label-md text-on-surface-variant">Agente Seq. · R²=60.79%</p>
                         <h4 className="text-headline-md text-primary font-bold">LSTM PyTorch</h4>
                       </div>
                       <span className="material-symbols-outlined text-outline">timeline</span>
@@ -615,7 +621,7 @@ export default function PredictorView({
                   <div className="bg-white dark:bg-zinc-900 border-l-4 border-l-[#ea580c] border border-outline-variant rounded-lg p-lg flex flex-col justify-between h-48 hover:shadow-md transition-shadow">
                     <div className="flex justify-between items-start">
                       <div>
-                        <p className="text-label-md text-on-surface-variant">Agente ML · R²=71.9%</p>
+                        <p className="text-label-md text-on-surface-variant">Agente ML · R²=82.17%</p>
                         <h4 className="text-headline-md text-primary font-bold">XGBoost</h4>
                       </div>
                       <span className="material-symbols-outlined text-[#ea580c]">analytics</span>
@@ -635,7 +641,7 @@ export default function PredictorView({
                     <div className="bg-white dark:bg-zinc-900 border-l-4 border-l-[#0891b2] border border-outline-variant rounded-lg p-lg flex flex-col justify-between h-48 hover:shadow-md transition-shadow">
                       <div className="flex justify-between items-start">
                         <div>
-                          <p className="text-label-md text-on-surface-variant">Agente Seq. · R²=76.5%</p>
+                          <p className="text-label-md text-on-surface-variant">Agente Seq. · R²=60.79%</p>
                           <h4 className="text-headline-md text-primary font-bold">LSTM PyTorch</h4>
                         </div>
                         <span className="material-symbols-outlined text-[#0891b2]">timeline</span>
@@ -663,7 +669,7 @@ export default function PredictorView({
                         <span className="material-symbols-outlined text-[32px]">hub</span>
                       </div>
                       <p className="text-label-md text-primary-fixed-dim uppercase tracking-widest font-bold">Consenso Global del Sistema</p>
-                      <h4 className="text-headline-lg text-white font-bold">Fusión Ensemble Promedio (Agente 5)</h4>
+                      <h4 className="text-headline-lg text-white font-bold">Fusión Ensemble Óptima (Agente 5)</h4>
                     </div>
 
                     <div className="py-sm">
@@ -702,7 +708,7 @@ export default function PredictorView({
                   <div className="space-y-xs">
                     <p className="text-label-md font-bold text-primary">Nota de Verificación</p>
                     <p>
-                      El ensemble combina <strong>XGBoost por país</strong> (R²=78.24%), <strong>HistGradientBoosting</strong> (R²=79.88%) y <strong>LSTM PyTorch</strong> con pesos óptimos e InfoDengue Brasil rezagado, alcanzando un R² conjunto de <strong>80.83%</strong>. La clasificación de riesgo usa percentiles locales calibrados por departamento: Normal (&lt;p25), Vigilancia (p25–p50), Alerta (p50–p90), Epidemia (&gt;p90).
+                      El sistema compara <strong>XGBoost por país</strong> (R²=79.99%), <strong>HistGradientBoosting</strong> y <strong>LSTM PyTorch</strong>. La predicción final usa HGB de picos con residuales regionales calibrados en pasado, alcanzando R²=85.12%; el ajuste se activa por país, departamento, temporada histórica y predicción alta. En Perú se especializa en Amazonía. La clasificación de riesgo usa percentiles locales calibrados por departamento: Normal (&lt;p25), Vigilancia (p25–p50), Alerta (p50–p90), Epidemia (&gt;p90).
                     </p>
                   </div>
                 </div>

@@ -59,7 +59,8 @@ class AgentePreprocesamiento:
     # PASO 2 — Fusionar fuentes
     # ─────────────────────────────────────────────────────────────
 
-    def fusionar_datos(self, df_casos_m, df_clima, df_agua, df_poblacion, df_enso=None, df_infodengue=None):
+    def fusionar_datos(self, df_casos_m, df_clima, df_agua, df_poblacion, df_enso=None,
+                       df_infodengue=None, df_sinan_brazil=None):
         print("[Agente 2] Fusionando fuentes de datos...")
         df_casos_m  = df_casos_m.copy()
         df_clima    = df_clima.copy()
@@ -67,6 +68,7 @@ class AgentePreprocesamiento:
         df_poblacion = df_poblacion.copy()
         df_enso = df_enso.copy() if df_enso is not None else None
         df_infodengue = df_infodengue.copy() if df_infodengue is not None else None
+        df_sinan_brazil = df_sinan_brazil.copy() if df_sinan_brazil is not None else None
 
         for df in [df_casos_m, df_clima, df_agua]:
             df['ano']       = df['ano'].astype(int)
@@ -85,12 +87,31 @@ class AgentePreprocesamiento:
             df_infodengue['iso_a0'] = df_infodengue['iso_a0'].astype(str).str.strip().str.upper()
             df_infodengue['adm_1_name'] = df_infodengue['adm_1_name'].astype(str).str.strip()
 
+        if df_sinan_brazil is not None:
+            df_sinan_brazil['ano'] = df_sinan_brazil['ano'].astype(int)
+            df_sinan_brazil['mes'] = df_sinan_brazil['mes'].astype(int)
+            df_sinan_brazil['iso_a0'] = df_sinan_brazil['iso_a0'].astype(str).str.strip().str.upper()
+            df_sinan_brazil['adm_1_name'] = df_sinan_brazil['adm_1_name'].astype(str).str.strip()
+
         df_poblacion['ano']       = df_poblacion['ano'].astype(int)
         df_poblacion['iso_a0']    = df_poblacion['iso_a0'].astype(str).str.strip().str.upper()
         df_poblacion['adm_1_name'] = df_poblacion['adm_1_name'].astype(str).str.strip()
 
         df_m = pd.merge(df_clima, df_casos_m, on=['iso_a0', 'adm_1_name', 'ano', 'mes'], how='left')
         df_m['casos_dengue'] = df_m['casos_dengue'].fillna(0).astype(int)
+
+        if df_sinan_brazil is not None and not df_sinan_brazil.empty:
+            df_m = pd.merge(
+                df_m,
+                df_sinan_brazil[['iso_a0', 'adm_1_name', 'ano', 'mes', 'sinan_casos']],
+                on=['iso_a0', 'adm_1_name', 'ano', 'mes'],
+                how='left',
+            )
+            mask_bra = df_m['iso_a0'].eq('BRA')
+            df_m.loc[mask_bra, 'casos_dengue'] = (
+                df_m.loc[mask_bra, 'sinan_casos'].fillna(0).astype(int)
+            )
+            df_m.drop(columns=['sinan_casos'], inplace=True)
 
         df_m = pd.merge(df_m, df_agua[['iso_a0', 'adm_1_name', 'ano', 'mes', 'agua_basica']],
                         on=['iso_a0', 'adm_1_name', 'ano', 'mes'], how='left')
@@ -102,15 +123,28 @@ class AgentePreprocesamiento:
         )
 
         if df_enso is not None:
-            enso_cols = ['ano', 'mes', 'oni_index', 'enso_phase', 'el_nino_event', 'la_nina_event']
+            enso_cols = [
+                'ano', 'mes', 'oni_index', 'enso_phase', 'el_nino_event', 'la_nina_event',
+                'nino12_sst', 'nino12_anom', 'coastal_el_nino_event', 'coastal_la_nina_event'
+            ]
+            enso_cols = [c for c in enso_cols if c in df_enso.columns]
             df_m = pd.merge(df_m, df_enso[enso_cols], on=['ano', 'mes'], how='left')
         else:
             df_m['oni_index'] = 0.0
             df_m['enso_phase'] = 0
             df_m['el_nino_event'] = 0
             df_m['la_nina_event'] = 0
+            df_m['nino12_sst'] = 0.0
+            df_m['nino12_anom'] = 0.0
+            df_m['coastal_el_nino_event'] = 0
+            df_m['coastal_la_nina_event'] = 0
 
-        for col in ['oni_index', 'enso_phase', 'el_nino_event', 'la_nina_event']:
+        for col in [
+            'oni_index', 'enso_phase', 'el_nino_event', 'la_nina_event',
+            'nino12_sst', 'nino12_anom', 'coastal_el_nino_event', 'coastal_la_nina_event'
+        ]:
+            if col not in df_m.columns:
+                df_m[col] = 0
             df_m[col] = df_m[col].fillna(0)
 
         if df_infodengue is not None and not df_infodengue.empty:
@@ -162,7 +196,9 @@ class AgentePreprocesamiento:
             'iso_a0', 'pais', 'adm_1_name', 'ano', 'mes', 'casos_dengue',
             'incidencia_dengue', 'agua_basica', 'tmax_promedio', 'tmin_promedio',
             'precipitacion', 'humedad_promedio', 'oni_index', 'enso_phase',
-            'el_nino_event', 'la_nina_event', 'poblacion', 'densidad_poblacion'
+            'el_nino_event', 'la_nina_event', 'nino12_sst', 'nino12_anom',
+            'coastal_el_nino_event', 'coastal_la_nina_event',
+            'poblacion', 'densidad_poblacion'
         ]
         info_cols = [c for c in df.columns if c.startswith('infodengue_capital_')]
         base_cols.extend([c for c in info_cols if c not in base_cols])
@@ -349,6 +385,44 @@ class AgentePreprocesamiento:
             for col in dept_dummies.columns:
                 df[col] = dept_dummies[col]
 
+        # Nino 1+2 costero: senal mas cercana a Peru/Ecuador que ONI.
+        # Solo se usan rezagos y productos con clima/territorio para no filtrar
+        # informacion del mes objetivo.
+        if 'nino12_anom' in df.columns:
+            for lag in [1, 2, 3]:
+                df[f'nino12_anom_lag{lag}'] = grp['nino12_anom'].shift(lag)
+                if 'coastal_el_nino_event' in df.columns:
+                    df[f'coastal_el_nino_event_lag{lag}'] = grp['coastal_el_nino_event'].shift(lag)
+                if 'coastal_la_nina_event' in df.columns:
+                    df[f'coastal_la_nina_event_lag{lag}'] = grp['coastal_la_nina_event'].shift(lag)
+
+            if 'pais_PER' not in df.columns:
+                df['pais_PER'] = (df['iso_a0'].astype(str).str.upper() == 'PER').astype(int)
+
+            peru_norte_costa = {
+                'TUMBES', 'PIURA', 'LAMBAYEQUE', 'LA LIBERTAD',
+                'ANCASH', 'LIMA', 'CALLAO', 'ICA'
+            }
+            peru_amazonia = {'LORETO', 'UCAYALI', 'MADRE DE DIOS', 'AMAZONAS', 'SAN MARTIN'}
+            adm_upper = df['adm_1_name'].astype(str).str.upper().str.strip()
+            is_peru = df['pais_PER']
+            is_peru_norte_costa = (
+                (df['iso_a0'].astype(str).str.upper() == 'PER') & adm_upper.isin(peru_norte_costa)
+            ).astype(int)
+            is_peru_amazonia = (
+                (df['iso_a0'].astype(str).str.upper() == 'PER') & adm_upper.isin(peru_amazonia)
+            ).astype(int)
+
+            for lag in [1, 2, 3]:
+                lag_col = f'nino12_anom_lag{lag}'
+                df[f'{lag_col}_x_pais_PER'] = df[lag_col] * is_peru
+                df[f'{lag_col}_x_peru_norte_costa'] = df[lag_col] * is_peru_norte_costa
+                df[f'{lag_col}_x_peru_amazonia'] = df[lag_col] * is_peru_amazonia
+                for clima_col in [f'precipitacion_lag{lag}', f'tmax_lag{lag}', f'tmin_lag{lag}', f'humedad_lag{lag}']:
+                    if clima_col in df.columns:
+                        df[f'{lag_col}_x_{clima_col}'] = df[lag_col] * df[clima_col]
+                        df[f'{lag_col}_x_{clima_col}_x_pais_PER'] = df[lag_col] * df[clima_col] * is_peru
+
         # Vecinos espaciales (3 departamentos más cercanos por país) con lags 1-6
         coords_path = os.path.join(self.crudos_dir, "departamentos_coordenadas.csv")
         s3.ensure_local(s3.PREFIX_CRUDOS + "departamentos_coordenadas.csv", coords_path)
@@ -417,7 +491,8 @@ class AgentePreprocesamiento:
         df_merged  = self.fusionar_datos(
             df_casos_m, datos_crudos['clima'],
             datos_crudos['agua'], datos_crudos['poblacion'],
-            datos_crudos.get('enso'), datos_crudos.get('infodengue')
+            datos_crudos.get('enso'), datos_crudos.get('infodengue'),
+            datos_crudos.get('sinan_brazil')
         )
         df_base = self.calcular_incidencia(df_merged)
         df_base = df_base[df_base['ano'] <= 2022].reset_index(drop=True)

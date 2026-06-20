@@ -24,6 +24,7 @@ if _THIS_DIR not in sys.path:
     sys.path.insert(0, _THIS_DIR)
 import s3_client as s3
 from infodengue_brazil import descargar_infodengue_capitales
+from sinan_brazil import cargar_sinan_brazil_mensual
 
 class AgenteRecoleccion:
     def __init__(self, base_dir=None):
@@ -71,7 +72,9 @@ class AgenteRecoleccion:
         self.clima_nasa_path = os.path.join(self.db_dir, "datos_crudos", "clima_nasa_crudo.csv")
         self.agua_jmp_path = os.path.join(self.db_dir, "datos_crudos", "agua_jmp_crudo.csv")
         self.enso_path = os.path.join(self.db_dir, "datos_crudos", "enso_oni_mensual.csv")
+        self.nino12_path = os.path.join(self.db_dir, "datos_crudos", "nino12_noaa_mensual.csv")
         self.infodengue_brazil_path = os.path.join(self.db_dir, "datos_crudos", "infodengue_brazil_capitals_weekly.csv")
+        self.sinan_brazil_dir = os.path.join(self.db_dir, "datos_crudos", "sinan_brazil")
         self.coords_cache_path = os.path.join(self.db_dir, "datos_crudos", "departamentos_coordenadas.csv")
 
     def geocodificar_departamento(self, iso, dept_name):
@@ -340,8 +343,11 @@ class AgenteRecoleccion:
 
         if os.path.exists(self.enso_path):
             print(f"INFO: [Agente 1] Archivo local '{self.enso_path}' detectado.")
-            print("INFO: [Agente 1] Omitiendo descarga NOAA (cache local activa).")
-            return pd.read_csv(self.enso_path)
+            print("INFO: [Agente 1] Omitiendo descarga ONI (cache local activa).")
+            df_enso = pd.read_csv(self.enso_path)
+            df_enso = self._fusionar_nino12_costero(df_enso)
+            df_enso.to_csv(self.enso_path, index=False)
+            return df_enso
 
         season_to_month = {
             "DJF": 1, "JFM": 2, "FMA": 3, "MAM": 4,
@@ -383,8 +389,94 @@ class AgenteRecoleccion:
 
         os.makedirs(os.path.dirname(self.enso_path), exist_ok=True)
         df_enso = df_enso.sort_values(["ano", "mes"]).reset_index(drop=True)
+        df_enso = self._fusionar_nino12_costero(df_enso)
         df_enso.to_csv(self.enso_path, index=False)
         print(f"SUCCESS: [Agente 1] ENSO/ONI guardado en '{self.enso_path}' ({len(df_enso)} registros).")
+        return df_enso
+
+    def recolectar_indice_nino12(self):
+        """
+        Descarga/cachea SST mensual Nino 1+2 desde NOAA PSL y calcula anomalias.
+
+        Nino 1+2 esta frente a Peru/Ecuador y captura mejor la senal costera
+        que ONI/Nino 3.4 para impactos peruanos. La anomalia se calcula contra
+        climatologia mensual 1991-2020 para evitar usar informacion futura del
+        periodo de prueba 2021-2022.
+        """
+        print("[Agente 1] Ingestando indice costero Nino 1+2 desde NOAA PSL...")
+        if os.path.exists(self.nino12_path):
+            print(f"INFO: [Agente 1] Archivo local '{self.nino12_path}' detectado.")
+            return pd.read_csv(self.nino12_path)
+
+        url = "https://psl.noaa.gov/data/correlation/nina1.data"
+        try:
+            r = requests.get(url, timeout=30)
+            r.raise_for_status()
+            tokens = r.text.replace("\n", " ").split()
+            records = []
+            i = 2  # primeros tokens: anio inicial y final
+            while i < len(tokens):
+                ano = int(float(tokens[i]))
+                vals = tokens[i + 1:i + 13]
+                if len(vals) < 12:
+                    break
+                for mes, raw in enumerate(vals, 1):
+                    val = float(raw)
+                    if val > -90:
+                        records.append({"ano": ano, "mes": mes, "nino12_sst": val})
+                i += 13
+            df_all = pd.DataFrame(records)
+            clim = (
+                df_all[df_all["ano"].between(1991, 2020)]
+                .groupby("mes")["nino12_sst"]
+                .mean()
+                .rename("nino12_clim_1991_2020")
+            )
+            df_all = df_all.merge(clim, on="mes", how="left")
+            df_all["nino12_anom"] = df_all["nino12_sst"] - df_all["nino12_clim_1991_2020"]
+            df_n12 = df_all[df_all["ano"].between(2014, 2022)].copy()
+            if df_n12.empty:
+                raise RuntimeError("NOAA PSL no retorno Nino 1+2 para 2014-2022.")
+            df_n12["nino12_sst"] = df_n12["nino12_sst"].round(3)
+            df_n12["nino12_anom"] = df_n12["nino12_anom"].round(3)
+            df_n12["coastal_el_nino_event"] = (df_n12["nino12_anom"] >= 0.5).astype(int)
+            df_n12["coastal_la_nina_event"] = (df_n12["nino12_anom"] <= -0.5).astype(int)
+            df_n12 = df_n12[
+                ["ano", "mes", "nino12_sst", "nino12_anom",
+                 "coastal_el_nino_event", "coastal_la_nina_event"]
+            ].reset_index(drop=True)
+        except Exception as e:
+            print(f"   [Advertencia] No se pudo descargar Nino 1+2 desde NOAA PSL: {e}")
+            print("   [Fallback] Usando Nino 1+2 neutro para preservar el pipeline.")
+            df_n12 = pd.DataFrame([
+                {
+                    "ano": ano,
+                    "mes": mes,
+                    "nino12_sst": 0.0,
+                    "nino12_anom": 0.0,
+                    "coastal_el_nino_event": 0,
+                    "coastal_la_nina_event": 0,
+                }
+                for ano in range(2014, 2023)
+                for mes in range(1, 13)
+            ])
+
+        os.makedirs(os.path.dirname(self.nino12_path), exist_ok=True)
+        df_n12.to_csv(self.nino12_path, index=False)
+        print(f"SUCCESS: [Agente 1] Nino 1+2 guardado en '{self.nino12_path}' ({len(df_n12)} registros).")
+        return df_n12
+
+    def _fusionar_nino12_costero(self, df_enso):
+        df_enso = df_enso.copy()
+        for col in ["nino12_sst", "nino12_anom", "coastal_el_nino_event", "coastal_la_nina_event"]:
+            if col in df_enso.columns:
+                df_enso.drop(columns=[col], inplace=True)
+        df_n12 = self.recolectar_indice_nino12()
+        df_enso = pd.merge(df_enso, df_n12, on=["ano", "mes"], how="left")
+        for col in ["nino12_sst", "nino12_anom"]:
+            df_enso[col] = df_enso[col].fillna(0.0)
+        for col in ["coastal_el_nino_event", "coastal_la_nina_event"]:
+            df_enso[col] = df_enso[col].fillna(0).astype(int)
         return df_enso
 
     def _enso_fallback_2014_2022(self):
@@ -477,6 +569,16 @@ class AgenteRecoleccion:
         print(f"   -> InfoDengue Brasil ingestada con exito: {df_info.shape}")
         return df_info
 
+    def recolectar_sinan_brasil(self):
+        """
+        Descarga/cachea SINAN/OpenDataSUS Brasil agregado por estado y mes.
+        Se usa como objetivo oficial para Brasil, no como predictor del mismo mes.
+        """
+        print("[Agente 1] Ingestando SINAN/OpenDataSUS Brasil...")
+        df_sinan = cargar_sinan_brazil_mensual(self.sinan_brazil_dir, 2014, 2022)
+        print(f"   -> SINAN Brasil mensual ingestada con exito: {df_sinan.shape}")
+        return df_sinan
+
     def ejecutar_ingesta(self):
         """
         Ejecuta el flujo secuencial de ingesta de datos.
@@ -511,10 +613,14 @@ class AgenteRecoleccion:
         # 7. InfoDengue Brasil
         df_infodengue = self.recolectar_infodengue_brasil()
 
+        # 8. SINAN/OpenDataSUS Brasil
+        df_sinan_brazil = self.recolectar_sinan_brasil()
+
         # Subir archivos crudos actualizados a S3
         print("[Agente 1] Subiendo datos crudos a S3...")
         crudos_dir = self.raw_dir if hasattr(self, 'raw_dir') else os.path.join(self.db_dir, "datos_crudos")
         for fname in ["clima_nasa_crudo.csv", "agua_jmp_crudo.csv", "enso_oni_mensual.csv",
+                      "nino12_noaa_mensual.csv",
                       "infodengue_brazil_capitals_weekly.csv",
                       "Temporal_extract_V1_3.csv", "departamentos_coordenadas.csv"]:
             local = os.path.join(crudos_dir, fname)
@@ -529,6 +635,7 @@ class AgenteRecoleccion:
             'agua': df_agua,
             'enso': df_enso,
             'infodengue': df_infodengue,
+            'sinan_brazil': df_sinan_brazil,
             'casos': df_casos,
             'poblacion': df_poblaciones
         }

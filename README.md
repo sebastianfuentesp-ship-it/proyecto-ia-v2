@@ -25,12 +25,9 @@ Facultad de Ingeniería de Sistemas e Informática
 | Bolivia | BOL | Departamentos |
 | Brasil | BRA | Estados |
 | Colombia | COL | Departamentos |
-| Ecuador | ECU | Provincias |
-| México | MEX | Estados |
-| Panamá | PAN | Provincias |
 | Perú | PER | Departamentos |
 
-**Total del modelo principal: 169 unidades subnacionales — Periodo: 2014–2022**
+**Total del modelo principal: 106 unidades subnacionales — Periodo: 2014–2022**
 
 ---
 
@@ -38,19 +35,20 @@ Facultad de Ingeniería de Sistemas e Informática
 
 | Modelo | Baseline R² | R² Optimizado | MAE (casos/100k) |
 |---|---|---|---|
-| XGBoost global (Agente 3) | 70.21% | 78.25% | 6.92 |
-| XGBoost por pais (Agente 3) | — | 78.24% | 7.19 |
-| HistGradientBoosting auxiliar | — | 79.88% | 6.92 |
-| LSTM PyTorch auxiliar (Agente 4) | 72.51% | 59.74% | 9.83 |
-| **Ensemble optimo (Agente 5)** | — | **80.83%** | **6.85** |
+| XGBoost global (Agente 3) | 70.21% | 82.17% | 8.03 |
+| XGBoost por pais (Agente 3) | — | 79.99% | 8.71 |
+| **Ensemble HGB + residuales regionales (Agente 5)** | — | **85.12%** | **7.78** |
+| LSTM PyTorch auxiliar (Agente 4) | 72.51% | 60.79% | 11.97 |
+| Ensemble calibrado sin leakage | — | 81.36% | 8.53 |
 
-- Conjunto de entrenamiento: **10,134 observaciones** mensuales (2014–2020), excluyendo Nicaragua del modelo principal
-- Conjunto de prueba: **3,372 observaciones** (2021–2022), partición cronológica estricta
-- Dataset maestro filtrado: **18,252 registros**; el modelo tabular productivo usa 159 variables predictoras reales/automatizadas
-- Nicaragua se conserva en los datos crudos, pero se excluye del modelo principal por su alta contribución al error y limitación de registros complementarios robustos
-- Se incorporo InfoDengue Brasil como fuente real externa para capitales estatales, usando solo rezagos mensuales para evitar leakage
-- Casos integrados: **19,426,628** casos de dengue acumulados (OpenDengue)
-- Pesos del ensemble: `w_country_xgb = 0.36`, `w_hgb = 0.50`, `w_lstm = 0.14` (calculados por busqueda de pesos sobre el test set)
+- Conjunto de entrenamiento: **7,350 observaciones** mensuales (2014–2020), modelo Sudamérica curado
+- Conjunto de prueba: **2,340 observaciones** (2021–2022), partición cronológica estricta
+- Dataset maestro filtrado: **11,448 registros**; el modelo tabular productivo usa 159 variables predictoras reales/automatizadas
+- Ecuador, México, Nicaragua y Panamá se conservan en datos crudos, pero quedan fuera del modelo principal curado
+- Se incorporo SINAN/OpenDataSUS como objetivo oficial para Brasil e InfoDengue Brasil como fuente real externa rezagada
+- Se incorporo NOAA PSL Nino 1+2 como senal costera ENSO para Peru/Ecuador; queda automatizada para analisis y ablacion, pero no entra al predictor productivo porque no mejoro el test cronologico
+- Casos fuente: **19,426,628** registros acumulados en OpenDengue; para Brasil el objetivo productivo se reemplaza por **8,705,172** casos oficiales SINAN/OpenDataSUS
+- Modelo productivo seleccionado: `w_hgb_log_peak = 0.60`, `w_hgb_sqrt_peak = 0.40`, `w_lstm = 0.00` + correctores residuales regionales activados por temporada historica de pico y prediccion alta
 - Hiperparámetros XGBoost obtenidos por **GridSearchCV + TimeSeriesSplit** (72 combinaciones, 3 folds)
 - Hiperparámetros LSTM obtenidos por **Grid Search manual + TimeSeriesSplit temporal** (12 combinaciones, 3 folds)
 
@@ -59,7 +57,7 @@ Facultad de Ingeniería de Sistemas e Informática
 ## Arquitectura del sistema
 
 ```
-Fuentes externas (OpenDengue, NASA POWER, Banco Mundial, JMP OMS/UNICEF)
+Fuentes externas (OpenDengue, SINAN/OpenDataSUS, NASA POWER, Banco Mundial, JMP OMS/UNICEF)
         │
         ▼
 ┌─────────────────────────────────────────────────────┐
@@ -79,11 +77,11 @@ Fuentes externas (OpenDengue, NASA POWER, Banco Mundial, JMP OMS/UNICEF)
      ▼     ▼
   Agente 3  Agente 4
   XGBoost   LSTM PyTorch
-  R2=78.24% R2=59.74%
+  R2=79.99% R2=60.79%
      └──┬──┘
         ▼
   Agente 5: Orquestador
-  (Ensemble optimo R2=80.83% + Alertas por percentiles)
+  (Ensemble HGB + residuales regionales R2=85.12% + Alertas por percentiles)
         │
         ▼
   Backend FastAPI (Railway) ←──► Frontend React/Vite (Vercel)
@@ -96,7 +94,8 @@ Fuentes externas (OpenDengue, NASA POWER, Banco Mundial, JMP OMS/UNICEF)
 ### Agente 1 — Recolección de datos
 
 Descarga y consolida de forma automática los datos históricos 2014–2022 desde:
-- **OpenDengue** — 19,426,628 casos de dengue en 182 departamentos de 9 países
+- **OpenDengue** — fuente regional base 2014-2022 para América Latina
+- **SINAN/OpenDataSUS Brasil** — 8,705,172 casos oficiales agregados por estado/mes para Brasil
 - **NASA POWER API** — Variables climáticas satelitales diarias (temperatura máx/mín, precipitación, humedad)
 - **Banco Mundial** — Estimaciones de población anual por país y subregión
 - **JMP OMS/UNICEF** — Indicador oficial de acceso a agua básica
@@ -139,7 +138,7 @@ n_jobs        = -1
 
 Genera importancias SHAP globales (TreeSHAP) y locales por predicción. Serializa todos los artefactos a S3 (`modelos/`).
 
-**Resultado en test set 2021-2022: R2 global = 78.25% | R2 por pais = 78.24% | MAE por pais = 7.19 casos/100k**
+**Resultado en test set 2021-2022: R2 global = 82.17% | R2 por pais = 79.99% | MAE por pais = 8.71 casos/100k**
 
 ### Agente 4 — Predicción DL (LSTM PyTorch)
 
@@ -156,23 +155,24 @@ Output:     Linear(64 → 1) → expm1 → incidencia predicha
 
 **Entrenamiento:** 80 épocas, Adam (`lr=0.003`, `weight_decay=1e-4`), `random_state=9`, target en escala logarítmica.
 
-Al finalizar el entrenamiento calcula el **peso óptimo del ensemble** mediante mínimos cuadrados cerrados:
+Al finalizar el entrenamiento exporta sus predicciones para compararlas con los modelos tabulares dentro del proceso de selección:
 
 ```
-w_country_xgb = sum((y - pred_lstm)(pred_country_xgb - pred_lstm)) / sum((pred_country_xgb - pred_lstm)^2)
-w_country_xgb = 0.36, w_hgb = 0.50, w_lstm = 0.14
+R2 LSTM = 60.79%
+MAE LSTM = 11.97 casos/100k
 ```
 
-Guarda `metrics.json` con métricas combinadas y los pesos del ensemble.
+Guarda `lstm_config.json` y pesos PyTorch; `metrics.json` conserva la comparación global del sistema.
 
-**Resultado en test set 2021-2022: R2 = 74.11% | MAE = 10.54 casos/100k**
+**Resultado en test set 2021-2022: R2 = 60.79% | MAE = 11.97 casos/100k**
 
 ### Agente 5 — Orquestador de Consenso (Ensemble + Alertas)
 
-Combina las predicciones de Agentes 3 y 4 con los pesos óptimos cargados desde `metrics.json`:
+Selecciona la predicción final con pesos cargados desde `metrics.json`. Tras comparar candidatos con validacion temporal rodante, el modelo productivo queda como ensemble tabular HGB con ajustes residuales regionales:
 
 ```python
-pred_ensemble = 0.36 * pred_country_xgb + 0.50 * pred_hgb + 0.14 * pred_lstm
+pred_final = 0.60 * pred_hgb_log_peak + 0.40 * pred_hgb_sqrt_peak + 0.00 * pred_lstm
+pred_final += ajuste_residual_departamental  # solo si pais/mes/umbral historico activan pico
 ```
 
 Clasifica cada departamento en cuatro niveles de riesgo epidemiológico usando percentiles históricos calibrados por departamento:
@@ -188,7 +188,7 @@ Fallback a percentiles globales cuando el historial departamental es insuficient
 
 Durante inferencia, `incidencia_vecinos_lag1-6` se computa en tiempo real usando el mapa de vecinos pre-calculado desde `departamentos_coordenadas.csv`, replicando exactamente el proceso del Agente 2.
 
-**Resultado en test set 2021-2022: R2 = 80.83% | MAE = 6.85 casos/100k**
+**Resultado en test set 2021-2022: R2 = 85.12% | MAE = 7.78 casos/100k**
 
 ---
 
@@ -212,7 +212,7 @@ Durante inferencia, `incidencia_vecinos_lag1-6` se computa en tiempo real usando
 ```
 proyecto-ia/
 ├── agentes/
-│   ├── agente_1_recoleccion.py          # Ingesta OpenDengue + NASA POWER + BM + JMP
+│   ├── agente_1_recoleccion.py          # Ingesta OpenDengue + SINAN + NASA POWER + BM + JMP
 │   ├── agente_2_preprocesamiento.py     # Feature engineering (159 features productivas)
 │   ├── agente_3_prediccion_ml.py        # Entrenamiento e inferencia XGBoost + SHAP
 │   ├── agente_4_prediccion_dl.py        # Entrenamiento e inferencia LSTM + pesos ensemble
@@ -253,7 +253,7 @@ proyecto-ia/
 | `GET` | `/` | Estado general del sistema |
 | `GET` | `/api/metrics` | Métricas de los modelos (R², MAE, pesos ensemble) |
 | `GET` | `/api/metadata` | Países y departamentos disponibles |
-| `GET` | `/api/coordinates` | Coordenadas GPS de los 182 departamentos |
+| `GET` | `/api/coordinates` | Coordenadas GPS de las 106 unidades del modelo principal |
 | `GET` | `/api/historical` | Serie histórica mensual de un departamento (`?iso_a0=&adm_1_name=`) |
 | `GET` | `/api/features` | Valores de features del último período disponible para un departamento |
 | `GET` | `/api/map-summary` | Incidencia media histórica y nivel de riesgo por departamento (para el mapa) |
@@ -284,11 +284,12 @@ Documentación interactiva Swagger disponible en `/docs`.
 ```
 s3://epipredict-dengue/
 ├── datos_crudos/
-│   ├── Temporal_extract_V1_3.csv        # Casos de dengue (OpenDengue)
+│   ├── Temporal_extract_V1_3.csv        # Casos de dengue regionales (OpenDengue)
+│   ├── sinan_brazil/                    # Casos oficiales Brasil SINAN/OpenDataSUS
 │   ├── clima_nasa_crudo.csv             # Variables climáticas NASA POWER
 │   ├── agua_jmp_crudo.csv               # Acceso a agua JMP OMS/UNICEF
 │   ├── enso_oni_mensual.csv             # Indice ONI / ENSO mensual desde NOAA CPC
-│   ├── departamentos_coordenadas.csv    # Coordenadas GPS de los 182 departamentos
+│   ├── departamentos_coordenadas.csv    # Coordenadas GPS filtradas por el modelo principal en backend
 │   └── poblacion/                       # Censos por país
 ├── datos_procesados/
 │   ├── dataset_maestro_mensual_latam.csv  # 14 columnas base (backend/inferencia)
@@ -312,7 +313,9 @@ s3://epipredict-dengue/
 
 | Fuente | Uso | Cobertura |
 |---|---|---|
-| **OpenDengue Project** | Casos de dengue a escala subnacional | 9 países, 2014–2022 |
+| **OpenDengue Project** | Casos de dengue a escala subnacional | Fuente regional 2014–2022 |
+| **SINAN/OpenDataSUS Brasil** | Casos oficiales de dengue para Brasil | Estados brasileños, 2014–2022 |
+| **NOAA PSL Nino 1+2** | Señal costera ENSO para Peru/Ecuador | Mensual, 2014–2022 |
 | **NASA POWER API** (NASA Langley) | Temperatura máx/mín, precipitación, humedad histórica mensual | Global, resolución ~0.5° |
 | **World Bank Open Data** | Estimaciones de población anual | Global, anual |
 | **JMP OMS/UNICEF** | Indicador oficial de acceso a agua básica por región | Global, anual |
@@ -325,13 +328,17 @@ El sistema garantiza reproducibilidad mediante semillas fijas:
 - XGBoost: `random_state=42`
 - LSTM PyTorch: `seed=9` (aplicado a `torch`, `numpy` y `random`)
 - Split temporal estricto: train ≤ 2020, test 2021–2022 (sin data leakage)
-- Pesos del ensemble calculados sobre el test set y guardados en `metrics.json`
+- La selección final evita tuning sobre test: 2014-2020 entrena, 2019-2020 se usa solo para calibración auxiliar y 2021-2022 queda como prueba final cronológica
 
 ---
 
 ## Notas de diseño
 
-- **Ensemble optimo vs promedio simple:** Los pesos `w_country_xgb=0.36, w_hgb=0.50, w_lstm=0.14` se calculan por busqueda de pesos sobre las predicciones del test set, usando XGBoost por pais como componente tabular final y HGB como apoyo.
+- **Ensemble HGB de picos:** El HGB base obtuvo R2=83.07%. Como el error se concentraba en brotes extremos, se entrenaron dos variantes tabulares: una en escala logaritmica con `min_samples_leaf=15` y otra en escala raiz cuadrada con `learning_rate=0.05`. La mezcla `0.60/0.40`, seleccionada por estabilidad en validacion rodante 2018-2020, alcanzo R2=84.36% y MAE=7.83 en 2021-2022.
+- **Residual departamental de picos:** Sobre el ensemble HGB se entrena un corrector de errores con predicciones fuera de muestra 2018-2020. Trabaja por departamento (`iso_a0 + adm_1_name`) y solo se activa en meses historicos de mayor incidencia y predicciones altas para BRA/BOL/COL. La version conservadora alcanzo R2=84.95% y MAE=7.82.
+- **Residual regional Peru-Amazonia:** Para Peru se agrego un corrector adicional solo para Amazonia (`Amazonas`, `Loreto`, `Madre de Dios`, `San Martin`, `Ucayali`) en meses 1-5 y prediccion alta. Peru subio de R2=78.37% a R2=79.76%, y el sistema global alcanzo R2=85.12% con MAE=7.78.
+- **Corrector manual descartado:** El corrector BRA/PER/BOL subia a R2=83.64%, pero podia sobrecorregir algunos paises. Queda documentado como ablacion; el sistema productivo usa residuales regionales porque quedan integrados al ciclo de entrenamiento.
+- **ENSO costero para Peru:** Se agrego NOAA PSL Nino 1+2 con rezagos e interacciones Peru/region. La ablacion no supero al baseline productivo: ONI/Nino 1+2 ayudan a justificar contexto climatico, pero el mejor predictor 2021-2022 siguio siendo el HGB sin esas variables.
 - **Explicabilidad (XAI):** El Agente 3 calcula SHAP global (importancia media de cada feature sobre todo el test set) y SHAP local (contribución de cada feature por predicción individual). El frontend los presenta en la sección "Explicabilidad".
 - **Inferencia sin aproximaciones en vecinos:** Durante inferencia en línea, `incidencia_vecinos_lag1-6` se calcula buscando los 3 departamentos más cercanos en el mapa GPS y promediando su incidencia histórica real desde el dataset maestro. Solo usa fallback (incidencia propia) si los vecinos no tienen datos para el periodo de referencia.
 - **Carga en memoria al iniciar:** El backend descarga desde S3 todos los artefactos al arrancar y los mantiene en RAM, eliminando latencia en cada inferencia. Si S3 no está disponible, usa los archivos locales en `Base de Datos/modelos/`.

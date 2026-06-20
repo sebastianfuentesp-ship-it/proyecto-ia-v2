@@ -1,0 +1,43 @@
+{
+    "enabled": true,
+    "alpha": 0.5,
+    "clip": 50.0,
+    "threshold_quantile": 0.8,
+    "countries": [
+        "BRA",
+        "BOL",
+        "COL"
+    ],
+    "threshold_pred_by_country": {
+        "BRA": 37.399731052225015,
+        "BOL": 42.29680547164926,
+        "COL": 24.266459100088
+    },
+    "seasonal_months_by_country": {
+        "BRA": [
+            3,
+            4,
+            2,
+            5,
+            1,
+            6
+        ],
+        "BOL": [
+            2,
+            3,
+            1,
+            4,
+            12,
+            11
+        ],
+        "COL": [
+            5,
+            1,
+            6,
+            3,
+            7,
+            2
+        ]
+    },
+    "selection": "Residual departamental entrenado con predicciones OOF 2018-2020; activacion por temporada historica de pico y prediccion alta."
+}

@@ -8,21 +8,9 @@ const API_URL = import.meta.env.VITE_API_URL || "http://localhost:8000";
 const countryNames = {
   COL: "Colombia",
   BRA: "Brasil",
-  MEX: "México",
   PER: "Perú",
   ARG: "Argentina",
-  BOL: "Bolivia",
-  ECU: "Ecuador",
-  PAN: "Panamá",
-  SLV: "El Salvador",
-  HND: "Honduras",
-  GTM: "Guatemala",
-  CRI: "Costa Rica",
-  DOM: "República Dominicana",
-  VEN: "Venezuela",
-  PRY: "Paraguay",
-  CHL: "Chile",
-  URY: "Uruguay"
+  BOL: "Bolivia"
 };
 
 export default function DashboardView({ coordinates, onSelectDepartment, backendUrl, darkMode }) {
@@ -37,12 +25,12 @@ export default function DashboardView({ coordinates, onSelectDepartment, backend
 
   const [backendReady, setBackendReady] = useState(false);
   const [stats, setStats] = useState({
-    records: "10,134",
-    r2: "80.83%",
-    xgbR2: "78.25%",
-    countryXgbR2: "78.24%",
-    lstmR2: "59.74%",
-    mae: "6.85",
+    records: "7,350",
+    r2: "85.12%",
+    xgbR2: "82.17%",
+    countryXgbR2: "79.99%",
+    lstmR2: "60.79%",
+    mae: "7.78",
   });
   const [selectedCountryFilter, setSelectedCountryFilter] = useState("ALL");
   const [isGeneratingReport, setIsGeneratingReport] = useState(false);
@@ -167,7 +155,7 @@ export default function DashboardView({ coordinates, onSelectDepartment, backend
         </div>
         <h2 className="text-headline-lg text-primary font-bold">Panel de Control Epidemiológico</h2>
         <p className="text-on-surface-variant text-body-md mt-xs max-w-2xl">
-          Monitoreo en tiempo real de la incidencia de dengue en América Latina. Seleccione un departamento en el mapa para iniciar una simulación predictiva.
+          Monitoreo en tiempo real de la incidencia de dengue en el modelo principal sudamericano. Seleccione un departamento en el mapa para iniciar una simulación predictiva.
         </p>
       </div>
 
@@ -322,7 +310,7 @@ export default function DashboardView({ coordinates, onSelectDepartment, backend
               <h5 className="text-label-md font-bold uppercase tracking-wider">Estado del Modelo Híbrido</h5>
             </div>
             <p className="text-body-md opacity-90 leading-relaxed">
-              El motor ensemble combina <strong>XGBoost por país</strong> (R²=78.24%), <strong>HistGradientBoosting</strong> (R²=79.88%) y <strong>LSTM PyTorch</strong> con pesos óptimos e InfoDengue Brasil rezagado, alcanzando <strong>R²=80.83%</strong> y MAE de 6.85 casos/100k hab. Nicaragua queda fuera del modelo principal por limitación de datos.
+              El modelo final usa un <strong>ensemble HistGradientBoosting</strong> con residuales regionales para picos epidémicos (R²=85.12%) tras comparar XGBoost por país (R²=79.99%) y LSTM PyTorch. La corrección trabaja por departamento; en Perú se especializa en Amazonía durante temporada histórica de pico.
             </p>
             <div className="mt-md flex items-center gap-sm flex-wrap">
               <span className="text-[10px] px-2 py-0.5 bg-white/10 rounded-full">XGBoost</span>

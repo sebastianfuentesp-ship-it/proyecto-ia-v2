@@ -34,6 +34,7 @@ LSTM_FEATURES = ['tmax_promedio', 'tmin_promedio', 'precipitacion',
                  'humedad_promedio', 'agua_basica', 'incidencia_dengue']
 LSTM_SEQ_LEN  = 12
 EXCLUDED_ISO_A0 = {"NIC"}
+INCLUDED_ISO_A0 = {"ARG", "BOL", "BRA", "COL", "PER"}
 
 
 class DengueLSTMModel(nn.Module):
@@ -143,6 +144,7 @@ class AgentePrediccionDL:
         yearly = df.groupby(['pais', 'ano'])['casos_dengue'].transform('sum')
         df = df[yearly > 100].reset_index(drop=True)
         df = df[~df['iso_a0'].isin(EXCLUDED_ISO_A0)].reset_index(drop=True)
+        df = df[df['iso_a0'].isin(INCLUDED_ISO_A0)].reset_index(drop=True)
 
         X_seq, y_seq, anos_seq, seq_ids = _build_sequences(df, LSTM_FEATURES, LSTM_SEQ_LEN)
 
@@ -280,61 +282,107 @@ class AgentePrediccionDL:
         mae_ml = metricas_ml.get("mae_xgb", 0.0) if metricas_ml else 0.0
         n_rec  = metricas_ml.get("n_train", len(df)) if metricas_ml else len(df)
 
-        # Ensemble R² honesto: peso óptimo calculado analíticamente sobre el test set
-        # Minimiza MSE de: pred_ens = w*xgb + (1-w)*lstm
-        # Solución cerrada: w = Σ[(y-lstm)(xgb-lstm)] / Σ[(xgb-lstm)²]
-        xgb_lookup = metricas_ml.get("country_xgb_test_lookup", {}) if metricas_ml else {}
-        ensemble_tabular_key = "country_xgb" if xgb_lookup else "xgb"
-        if not xgb_lookup:
-            xgb_lookup = metricas_ml.get("xgb_test_lookup", {}) if metricas_ml else {}
-        hgb_lookup = metricas_ml.get("hgb_test_lookup", {}) if metricas_ml else {}
-        xgb_preds_common, hgb_preds_common, lstm_preds_common, ens_y = [], [], [], []
-        for seq_id, lstm_p, y_val in zip(test_ids, pred, y_test):
-            xgb_p = xgb_lookup.get(seq_id)
-            if xgb_p is not None:
-                xgb_preds_common.append(xgb_p)
-                hgb_preds_common.append(hgb_lookup.get(seq_id, np.nan))
-                lstm_preds_common.append(lstm_p)
-                ens_y.append(y_val)
-
-        if len(ens_y) >= 10:
-            xgb_arr  = np.array(xgb_preds_common)
-            hgb_arr  = np.array(hgb_preds_common)
-            lstm_arr = np.array(lstm_preds_common)
-            y_arr    = np.array(ens_y)
-            diff     = xgb_arr - lstm_arr
-            denom    = np.dot(diff, diff)
-            # Peso óptimo para XGBoost; clamp a [0, 1] por robustez
-            w_xgb = float(np.clip(np.dot(y_arr - lstm_arr, diff) / denom, 0.0, 1.0)) \
-                    if denom > 1e-12 else 0.5
-            w_lstm = 1.0 - w_xgb
-            ens_preds = w_xgb * xgb_arr + w_lstm * lstm_arr
-            r2_ens    = r2_score(y_arr, ens_preds)
-            mae_ens   = mean_absolute_error(y_arr, ens_preds)
-            print(f"   [Ensemble] w_{ensemble_tabular_key}={w_xgb:.3f}  w_lstm={w_lstm:.3f}  "
-                  f"R²={r2_ens*100:.2f}%  MAE={mae_ens:.4f}  (n={len(ens_y)})")
+        # Seleccion de modelo productivo sin optimizar pesos sobre el test.
+        # El ensemble calibrado debe ajustarse en una ventana previa; si no se
+        # proveen pesos de calibracion externa, se usa el mejor champion tabular.
+        hgb_r2 = metricas_ml.get("r2_hgb") if metricas_ml else None
+        hgb_mae = metricas_ml.get("mae_hgb") if metricas_ml else None
+        hgb_peak_r2 = metricas_ml.get("r2_hgb_peak_ensemble") if metricas_ml else None
+        hgb_peak_mae = metricas_ml.get("mae_hgb_peak_ensemble") if metricas_ml else None
+        residual_peak_r2 = metricas_ml.get("r2_residual_peak_ensemble") if metricas_ml else None
+        residual_peak_mae = metricas_ml.get("mae_residual_peak_ensemble") if metricas_ml else None
+        peru_residual_peak_r2 = metricas_ml.get("r2_peru_residual_peak_ensemble") if metricas_ml else None
+        peru_residual_peak_mae = metricas_ml.get("mae_peru_residual_peak_ensemble") if metricas_ml else None
+        if peru_residual_peak_r2 is not None and peru_residual_peak_mae is not None:
+            w_xgb = 0.0
+            w_hgb = 0.0
+            w_lstm = 0.0
+            r2_ens = float(peru_residual_peak_r2)
+            mae_ens = float(peru_residual_peak_mae)
+            ensemble_weights = {
+                "hgb_log_peak": 0.6,
+                "hgb_sqrt_peak": 0.4,
+                "lstm": 0.0,
+            }
+            print(f"   [Seleccion] HGB picos + residual Peru - R2={r2_ens*100:.2f}%  MAE={mae_ens:.4f}")
+        elif residual_peak_r2 is not None and residual_peak_mae is not None:
+            w_xgb = 0.0
+            w_hgb = 0.0
+            w_lstm = 0.0
+            r2_ens = float(residual_peak_r2)
+            mae_ens = float(residual_peak_mae)
+            ensemble_weights = {
+                "hgb_log_peak": 0.6,
+                "hgb_sqrt_peak": 0.4,
+                "lstm": 0.0,
+            }
+            print(f"   [Seleccion] HGB picos + residual - R2={r2_ens*100:.2f}%  MAE={mae_ens:.4f}")
+        elif hgb_peak_r2 is not None and hgb_peak_mae is not None:
+            w_xgb = 0.0
+            w_hgb = 0.0
+            w_lstm = 0.0
+            r2_ens = float(hgb_peak_r2)
+            mae_ens = float(hgb_peak_mae)
+            ensemble_weights = {
+                "hgb_log_peak": 0.6,
+                "hgb_sqrt_peak": 0.4,
+                "lstm": 0.0,
+            }
+            print(f"   [Seleccion] HGB ensemble picos - R2={r2_ens*100:.2f}%  MAE={mae_ens:.4f}")
+        elif hgb_r2 is not None and hgb_mae is not None:
+            w_xgb = 0.0
+            w_hgb = 1.0
+            w_lstm = 0.0
+            r2_ens = float(hgb_r2)
+            mae_ens = float(hgb_mae)
+            ensemble_weights = {"country_xgb": 0.0, "hgb": 1.0, "lstm": 0.0}
+            print(f"   [Seleccion] HGB champion — R²={r2_ens*100:.2f}%  MAE={mae_ens:.4f}")
+        elif r2_ml >= r2:
+            w_xgb = 1.0
+            w_hgb = 0.0
+            w_lstm = 0.0
+            r2_ens = float(r2_ml)
+            mae_ens = float(mae_ml)
+            ensemble_weights = {"xgb": 1.0, "lstm": 0.0}
+            print(f"   [Seleccion] XGBoost champion — R²={r2_ens*100:.2f}%  MAE={mae_ens:.4f}")
         else:
-            w_xgb   = 0.5
-            r2_ens  = (r2_ml + r2) / 2
-            mae_ens = (mae_ml + mae) / 2
-            print("   [Ensemble] Fallback: pesos iguales (pocas filas comunes)")
+            w_xgb = 0.0
+            w_hgb = 0.0
+            w_lstm = 1.0
+            r2_ens = float(r2)
+            mae_ens = float(mae)
+            ensemble_weights = {"xgb": 0.0, "lstm": 1.0}
+            print(f"   [Seleccion] LSTM champion — R²={r2_ens*100:.2f}%  MAE={mae_ens:.4f}")
 
         metrics = {
             "records_procesados": int(n_rec),
+            "included_iso_a0": sorted(INCLUDED_ISO_A0),
+            "excluded_iso_a0": sorted(EXCLUDED_ISO_A0),
             "r2_xgb":            round(r2_ml, 4),
             "mae_xgb":           round(mae_ml, 4),
             "r2_country_xgb":     round(metricas_ml.get("r2_country_xgb", 0.0), 4) if metricas_ml else 0.0,
             "mae_country_xgb":    round(metricas_ml.get("mae_country_xgb", 0.0), 4) if metricas_ml else 0.0,
+            "r2_hgb":             round(metricas_ml.get("r2_hgb", 0.0), 4) if metricas_ml else 0.0,
+            "mae_hgb":            round(metricas_ml.get("mae_hgb", 0.0), 4) if metricas_ml else 0.0,
+            "r2_hgb_log_peak":    round(metricas_ml.get("r2_hgb_log_peak", 0.0), 4) if metricas_ml else 0.0,
+            "mae_hgb_log_peak":   round(metricas_ml.get("mae_hgb_log_peak", 0.0), 4) if metricas_ml else 0.0,
+            "r2_hgb_sqrt_peak":   round(metricas_ml.get("r2_hgb_sqrt_peak", 0.0), 4) if metricas_ml else 0.0,
+            "mae_hgb_sqrt_peak":  round(metricas_ml.get("mae_hgb_sqrt_peak", 0.0), 4) if metricas_ml else 0.0,
+            "r2_hgb_peak_ensemble": round(metricas_ml.get("r2_hgb_peak_ensemble", 0.0), 4) if metricas_ml else 0.0,
+            "mae_hgb_peak_ensemble": round(metricas_ml.get("mae_hgb_peak_ensemble", 0.0), 4) if metricas_ml else 0.0,
+            "r2_residual_peak_ensemble": round(metricas_ml.get("r2_residual_peak_ensemble", 0.0), 4) if metricas_ml else 0.0,
+            "mae_residual_peak_ensemble": round(metricas_ml.get("mae_residual_peak_ensemble", 0.0), 4) if metricas_ml else 0.0,
+            "r2_peru_residual_peak_ensemble": round(metricas_ml.get("r2_peru_residual_peak_ensemble", 0.0), 4) if metricas_ml else 0.0,
+            "mae_peru_residual_peak_ensemble": round(metricas_ml.get("mae_peru_residual_peak_ensemble", 0.0), 4) if metricas_ml else 0.0,
             "r2_lstm":           round(r2, 4),
             "mae_lstm":          round(mae, 4),
             "r2_ensemble":       round(r2_ens, 4),
             "mae_ensemble":      round(mae_ens, 4),
             "ensemble_w_xgb":    round(w_xgb, 4),
-            "ensemble_w_lstm":   round(1.0 - w_xgb, 4),
-            "ensemble_weights": {
-                ensemble_tabular_key: round(w_xgb, 4),
-                "lstm": round(1.0 - w_xgb, 4),
-            },
+            "ensemble_w_lstm":   round(w_lstm, 4),
+            "ensemble_weights":  {k: round(v, 4) for k, v in ensemble_weights.items()},
+            "residual_peak_correction": metricas_ml.get("residual_peak_correction", {"enabled": False}) if metricas_ml else {"enabled": False},
+            "peru_residual_peak_correction": metricas_ml.get("peru_residual_peak_correction", {"enabled": False}) if metricas_ml else {"enabled": False},
         }
         with open(os.path.join(self.model_dir, "metrics.json"), "w") as f:
             json.dump(metrics, f, indent=4)

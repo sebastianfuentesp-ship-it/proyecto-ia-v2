@@ -92,6 +92,11 @@ class PredictionService:
         modelos = [
             "pipeline_ml.pkl", "xgb_model.pkl", "imputador_ml.pkl", "escalador_ml.pkl",
             "cols_feat.pkl", "rf_pipeline.pkl", "hgb_pipeline.pkl",
+            "hgb_log_peak_pipeline.pkl", "hgb_sqrt_peak_pipeline.pkl",
+            "residual_peak_pipeline.pkl", "residual_peak_features.pkl",
+            "residual_peak_config.json",
+            "peru_residual_peak_pipeline.pkl", "peru_residual_peak_features.pkl",
+            "peru_residual_peak_config.json",
             "country_xgb_pipelines.pkl", "shap_importance.json",
             "lstm_model.pth", "lstm_config.json", "lstm_features.pkl",
             "escalador_lstm.pkl", "metrics.json",
@@ -124,14 +129,21 @@ class PredictionService:
             str(iso).strip().upper()
             for iso in metrics_data.get("excluded_iso_a0", [])
         }
+        included_iso = {
+            str(iso).strip().upper()
+            for iso in metrics_data.get("included_iso_a0", [])
+        }
 
         # Dataset maestro
         master_path = os.path.join(self.processed_dir, "dataset_maestro_mensual_latam.csv")
         if not os.path.exists(master_path):
             raise FileNotFoundError(f"Falta dataset maestro: {master_path}")
         df_master = pd.read_csv(master_path)
+        df_master["iso_a0"] = df_master["iso_a0"].astype(str).str.strip().str.upper()
+        if included_iso:
+            df_master = df_master[df_master["iso_a0"].isin(included_iso)].reset_index(drop=True)
         if excluded_iso:
-            df_master = df_master[~df_master["iso_a0"].astype(str).str.upper().isin(excluded_iso)].reset_index(drop=True)
+            df_master = df_master[~df_master["iso_a0"].isin(excluded_iso)].reset_index(drop=True)
         print(f"   -> Dataset maestro: {df_master.shape[0]} registros.")
 
         # Coordenadas departamentales (opcional)
@@ -141,6 +153,8 @@ class PredictionService:
             df_coords = pd.read_csv(coords_path)
             df_coords['iso_a0'] = df_coords['iso_a0'].astype(str).str.strip().str.upper()
             df_coords['adm_1_name'] = df_coords['adm_1_name'].astype(str).str.strip().str.upper()
+            if included_iso:
+                df_coords = df_coords[df_coords['iso_a0'].isin(included_iso)].reset_index(drop=True)
             if excluded_iso:
                 df_coords = df_coords[~df_coords['iso_a0'].isin(excluded_iso)].reset_index(drop=True)
 

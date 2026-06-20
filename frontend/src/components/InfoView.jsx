@@ -9,7 +9,7 @@ const agents = [
     colorLight: "bg-sky-50",
     description:
       "Se encarga de la recolección y consolidación automática de datos epidemiológicos (OpenDengue) y climáticos (NASA POWER). Consulta fuentes externas periódicamente y las estructura en formato tabular estandarizado.",
-    tech: ["OpenDengue API", "NASA POWER API", "Pandas", "Requests"],
+    tech: ["OpenDengue API", "SINAN/OpenDataSUS", "NASA POWER API", "Pandas", "Requests"],
     input: "Fuentes externas (APIs REST públicas)",
     output: "CSVs estructurados → datos_crudos/",
   },
@@ -32,10 +32,10 @@ const agents = [
     color: "bg-orange-500",
     colorLight: "bg-orange-50",
     description:
-      "Entrena y ejecuta un modelo XGBoost (Gradient Boosting basado en árboles) para la predicción de la tasa de incidencia de dengue. Utiliza hiperparámetros fijos calibrados (n_estimators=400, lr=0.04, max_depth=6) y genera importancias SHAP locales y globales mediante TreeSHAP.",
+      "Entrena y ejecuta modelos XGBoost globales y por país para la predicción de la tasa de incidencia de dengue. Usa variables epidemiológicas, climáticas, territoriales, ENSO/ONI e importancias SHAP locales y globales mediante TreeSHAP.",
     tech: ["XGBoost", "Scikit-Learn", "SHAP (TreeSHAP)", "Joblib"],
     input: "Dataset preprocesado + 159 features productivas",
-    output: "Predicción ML global (R2=78.25%) y por pais (R2=78.24%) + SHAP values",
+    output: "Predicción ML global (R2=82.17%) y por pais (R2=79.99%) + SHAP values",
   },
   {
     id: 4,
@@ -47,7 +47,7 @@ const agents = [
       "Implementa una red neuronal LSTM (Long Short-Term Memory) con PyTorch para capturar dependencias temporales de largo plazo en los datos epidemiológicos. Utiliza 12 meses de lookback, capas recurrentes apiladas con dropout y entrenamiento con Adam optimizer durante 80 épocas.",
     tech: ["PyTorch (CPU)", "torch.nn (LSTM)", "Adam Optimizer"],
     input: "Secuencias temporales de 12 meses (clima + incidencia)",
-    output: "Predicción DL (R2=74.11%) con patrón estacional",
+    output: "Predicción DL (R2=60.79%) con patrón estacional",
   },
   {
     id: 5,
@@ -56,9 +56,9 @@ const agents = [
     color: "bg-emerald-600",
     colorLight: "bg-emerald-50",
     description:
-      "Combina XGBoost por país, HGB y LSTM mediante pesos óptimos guardados en metrics.json. Clasifica la predicción final en niveles de riesgo epidemiológico calibrados con percentiles históricos.",
+      "Combina XGBoost por país, HGB, LSTM y residual departamental mediante pesos y reglas guardadas en metrics.json. Clasifica la predicción final en niveles de riesgo epidemiológico calibrados con percentiles históricos.",
     tech: ["NumPy", "Percentiles Calibrados (p25, p50, p90)"],
-    input: "Predicciones de Agente 3 (ML) + Agente 4 (DL)",
+    input: "Predicciones XGBoost por país + HGB + LSTM + residual departamental",
     output: "Predicción final + Nivel de riesgo (Normal/Vigilancia/Alerta/Epidemia)",
   },
 ];
@@ -66,7 +66,7 @@ const agents = [
 const techStack = [
   { category: "Backend", items: ["FastAPI", "Python 3.10+", "Uvicorn", "Pydantic"] },
   { category: "ML / DL", items: ["XGBoost", "PyTorch", "Scikit-Learn", "SHAP"] },
-  { category: "Datos", items: ["Pandas", "NumPy", "OpenDengue", "NASA POWER"] },
+  { category: "Datos", items: ["Pandas", "NumPy", "OpenDengue", "SINAN/OpenDataSUS", "NASA POWER"] },
   { category: "Frontend", items: ["React 19", "Vite", "TailwindCSS", "Leaflet.js"] },
 ];
 
@@ -97,7 +97,7 @@ export default function InfoView() {
               desarrollado como Proyecto Final de Investigación. Su objetivo es proporcionar una herramienta de
               <span className="font-semibold"> alerta temprana</span> que anticipe la tasa de incidencia de dengue
               (casos por 100,000 habitantes) a escala subnacional en América Latina, utilizando técnicas de
-              Machine Learning y Deep Learning sobre datos epidemiológicos y climáticos del periodo 2014-2022.
+              Machine Learning y Deep Learning sobre datos epidemiológicos y climáticos del periodo 2014-2022, con un modelo principal curado para Argentina, Bolivia, Brasil, Colombia y Perú.
             </p>
           </div>
         </div>
@@ -223,7 +223,7 @@ export default function InfoView() {
         <div className="grid grid-cols-1 md:grid-cols-3 gap-lg text-[13px] opacity-90">
           <div>
             <p className="font-bold text-secondary-fixed mb-xs">Datos Epidemiológicos</p>
-            <p>OpenDengue Project — Datos abiertos de vigilancia de dengue a escala subnacional en América Latina.</p>
+            <p>OpenDengue Project y SINAN/OpenDataSUS Brasil — Datos abiertos de vigilancia de dengue a escala subnacional.</p>
           </div>
           <div>
             <p className="font-bold text-secondary-fixed mb-xs">Datos Climáticos</p>

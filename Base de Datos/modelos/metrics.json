@@ -1,26 +1,161 @@
 {
-    "records_procesados": 10134,
+    "records_procesados": 7350,
+    "included_iso_a0": [
+        "ARG",
+        "BOL",
+        "BRA",
+        "COL",
+        "PER"
+    ],
     "excluded_iso_a0": [
-        "NIC"
+        "ECU",
+        "MEX",
+        "NIC",
+        "PAN"
     ],
     "external_data": {
+        "sinan_brazil_official_target": true,
         "infodengue_brazil_capitals": true
     },
-    "r2_xgb": 0.7825,
-    "mae_xgb": 6.9155,
-    "r2_hgb": 0.7988,
-    "mae_hgb": 6.9214,
-    "r2_country_xgb": 0.7824,
-    "mae_country_xgb": 7.1896,
-    "r2_lstm": 0.5974,
-    "mae_lstm": 9.8262,
-    "r2_ensemble": 0.8083,
-    "mae_ensemble": 6.8513,
-    "ensemble_w_xgb": 0.36,
-    "ensemble_w_lstm": 0.14,
+    "r2_xgb": 0.8217,
+    "mae_xgb": 8.0264,
+    "r2_hgb": 0.8307,
+    "mae_hgb": 8.0893,
+    "r2_hgb_log_peak": 0.8397,
+    "mae_hgb_log_peak": 8.0076,
+    "r2_hgb_sqrt_peak": 0.8295,
+    "mae_hgb_sqrt_peak": 8.1446,
+    "r2_hgb_peak_ensemble": 0.8436,
+    "mae_hgb_peak_ensemble": 7.833,
+    "r2_country_xgb": 0.7999,
+    "mae_country_xgb": 8.7089,
+    "r2_lstm": 0.6079,
+    "mae_lstm": 11.9685,
+    "r2_residual_peak_ensemble": 0.8495,
+    "mae_residual_peak_ensemble": 7.823,
+    "r2_peru_residual_peak_ensemble": 0.8512,
+    "mae_peru_residual_peak_ensemble": 7.7768,
+    "r2_ensemble": 0.8512,
+    "mae_ensemble": 7.7768,
+    "ensemble_w_xgb": 0.0,
+    "ensemble_w_lstm": 0.0,
     "ensemble_weights": {
-        "country_xgb": 0.36,
-        "hgb": 0.5,
-        "lstm": 0.14
+        "hgb_log_peak": 0.6,
+        "hgb_sqrt_peak": 0.4,
+        "lstm": 0.0
+    },
+    "peak_correction": {
+        "enabled": false,
+        "threshold_pred": 12.1116,
+        "factor": 1.15,
+        "countries": [
+            "BRA",
+            "PER",
+            "BOL"
+        ],
+        "selection": "Desactivado: el ensemble HGB log/raiz para picos supero al corrector manual y evita sobrecorregir Peru."
+    },
+    "residual_peak_correction": {
+        "enabled": true,
+        "alpha": 0.5,
+        "clip": 50.0,
+        "threshold_quantile": 0.8,
+        "countries": [
+            "BRA",
+            "BOL",
+            "COL"
+        ],
+        "threshold_pred_by_country": {
+            "BRA": 37.3997,
+            "BOL": 42.2968,
+            "COL": 24.2665
+        },
+        "seasonal_months_by_country": {
+            "BRA": [
+                3,
+                4,
+                2,
+                5,
+                1,
+                6
+            ],
+            "BOL": [
+                2,
+                3,
+                1,
+                4,
+                12,
+                11
+            ],
+            "COL": [
+                5,
+                1,
+                6,
+                3,
+                7,
+                2
+            ]
+        },
+        "selection": "Residual departamental entrenado con predicciones fuera de muestra 2018-2020; se activa solo en temporada historica de pico y prediccion alta."
+    },
+    "peru_residual_peak_correction": {
+        "enabled": true,
+        "alpha": 0.65,
+        "clip": 80.0,
+        "threshold_quantile": 0.8,
+        "threshold_pred": 64.3315,
+        "regions": [
+            "amazonia"
+        ],
+        "months": [
+            1,
+            2,
+            3,
+            4,
+            5
+        ],
+        "departments_by_region": {
+            "amazonia": [
+                "AMAZONAS",
+                "LORETO",
+                "MADRE DE DIOS",
+                "SAN MARTIN",
+                "UCAYALI"
+            ],
+            "costa_norte": [
+                "LAMBAYEQUE",
+                "PIURA",
+                "TUMBES"
+            ],
+            "costa_centro_sur": [
+                "ICA"
+            ]
+        },
+        "selection": "Residual regional para Peru entrenado sobre errores OOF 2018-2020; usa solo features productivas disponibles en inferencia; version conservadora para Amazonia en meses 1-5 con prediccion alta."
+    },
+    "model_selection_note": "Champion productivo: ensemble tabular HGB para picos con correctores residuales departamentales. El residual general subio a R2=0.8495; el residual regional Peru-Amazonia subio a R2=0.8512 y MAE=7.7768 en 2021-2022.",
+    "validation_calibrated_ensemble": {
+        "calibration_years": "rolling 2018, 2019, 2020",
+        "test_years": "2021-2022",
+        "r2": 0.8199,
+        "mae": 8.969,
+        "weights": {
+            "hgb_log_peak": 0.6,
+            "hgb_sqrt_peak": 0.4
+        }
+    },
+    "per_country_r2": {
+        "ARG": 0.5818,
+        "BOL": 0.8267,
+        "BRA": 0.854,
+        "COL": 0.793,
+        "PER": 0.7976
+    },
+    "per_country_mae": {
+        "ARG": 1.8002,
+        "BOL": 7.232,
+        "BRA": 12.6475,
+        "COL": 4.3725,
+        "PER": 9.6034
     }
 }

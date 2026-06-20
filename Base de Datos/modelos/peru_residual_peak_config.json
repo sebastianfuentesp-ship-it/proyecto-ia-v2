@@ -1,0 +1,35 @@
+{
+    "enabled": true,
+    "alpha": 0.65,
+    "clip": 80.0,
+    "threshold_quantile": 0.8,
+    "threshold_pred": 64.3315,
+    "regions": [
+        "amazonia"
+    ],
+    "months": [
+        1,
+        2,
+        3,
+        4,
+        5
+    ],
+    "departments_by_region": {
+        "amazonia": [
+            "AMAZONAS",
+            "LORETO",
+            "MADRE DE DIOS",
+            "SAN MARTIN",
+            "UCAYALI"
+        ],
+        "costa_norte": [
+            "LAMBAYEQUE",
+            "PIURA",
+            "TUMBES"
+        ],
+        "costa_centro_sur": [
+            "ICA"
+        ]
+    },
+    "selection": "Residual regional para Peru entrenado sobre errores OOF 2018-2020; usa solo features productivas disponibles en inferencia; version conservadora para Amazonia en meses 1-5 con prediccion alta."
+}

@@ -55,6 +55,9 @@ class AgenteOrquestador:
         self._w_xgb  = float((metrics or {}).get("ensemble_w_xgb",  0.5))
         self._w_lstm = float((metrics or {}).get("ensemble_w_lstm", 0.5))
         self._ensemble_weights = (metrics or {}).get("ensemble_weights")
+        self._peak_correction = (metrics or {}).get("peak_correction", {})
+        self._residual_correction = (metrics or {}).get("residual_peak_correction", {})
+        self._peru_residual_correction = (metrics or {}).get("peru_residual_peak_correction", {})
 
         # Percentiles globales como fallback cuando el departamento no tiene historial suficiente
         self.p25 = float(df_master["incidencia_dengue"].quantile(0.25))
@@ -97,6 +100,17 @@ class AgenteOrquestador:
     # ─────────────────────────────────────────────────────────────
     # CLASIFICACIÓN DE RIESGO EPIDEMIOLÓGICO
     # ─────────────────────────────────────────────────────────────
+
+    @staticmethod
+    def _subregion_peru(adm_1_name):
+        dept = str(adm_1_name or "").strip().upper()
+        if dept in {'LORETO', 'UCAYALI', 'MADRE DE DIOS', 'AMAZONAS', 'SAN MARTIN'}:
+            return 'amazonia'
+        if dept in {'TUMBES', 'PIURA', 'LAMBAYEQUE'}:
+            return 'costa_norte'
+        if dept == 'ICA':
+            return 'costa_centro_sur'
+        return 'otros'
 
     def calcular_nivel_riesgo(self, pred_val, iso_a0=None, adm_1_name=None):
         """Clasifica el nivel de riesgo usando percentiles del departamento (o globales)."""
@@ -262,6 +276,15 @@ class AgenteOrquestador:
         if feat.startswith("dept_"):
             dept_key = f"{iso_a0}_{adm_1_name_u}"
             return 1.0 if feat[len("dept_"):].upper() == dept_key else 0.0
+        if feat == "peru_norte_costa":
+            peru_norte_costa = {
+                "TUMBES", "PIURA", "LAMBAYEQUE", "LA LIBERTAD",
+                "ANCASH", "LIMA", "CALLAO", "ICA"
+            }
+            return 1.0 if iso_a0 == "PER" and adm_1_name_u in peru_norte_costa else 0.0
+        if feat == "peru_amazonia":
+            peru_amazonia = {"LORETO", "UCAYALI", "MADRE DE DIOS", "AMAZONAS", "SAN MARTIN"}
+            return 1.0 if iso_a0 == "PER" and adm_1_name_u in peru_amazonia else 0.0
 
         if "_x_" in feat:
             left, right = feat.split("_x_", 1)
@@ -442,7 +465,12 @@ class AgenteOrquestador:
                     vector[i] = float(clima_overrides[feat])
 
         # ── Agente 3: XGBoost ──
-        res_ml = self.agente_ml.predecir(vector, compute_shap=compute_shap, iso_a0=iso_a0)
+        res_ml = self.agente_ml.predecir(
+            vector,
+            compute_shap=compute_shap,
+            iso_a0=iso_a0,
+            adm_1_name=adm_1_name,
+        )
         pred_ml = res_ml["prediccion_ml"]
 
         # ── Agente 4: LSTM PyTorch ──
@@ -450,6 +478,10 @@ class AgenteOrquestador:
         pred_country_xgb = res_ml.get("prediccion_country_xgb")
         pred_rf = res_ml.get("prediccion_rf")
         pred_hgb = res_ml.get("prediccion_hgb")
+        pred_hgb_log_peak = res_ml.get("prediccion_hgb_log_peak")
+        pred_hgb_sqrt_peak = res_ml.get("prediccion_hgb_sqrt_peak")
+        residual_peak = res_ml.get("correccion_residual_peak")
+        residual_peru = res_ml.get("correccion_residual_peru")
 
         # ── Agente 5: Ensemble con pesos óptimos ──
         if isinstance(self._ensemble_weights, dict):
@@ -458,6 +490,8 @@ class AgenteOrquestador:
                 "country_xgb": pred_country_xgb,
                 "rf": pred_rf,
                 "hgb": pred_hgb,
+                "hgb_log_peak": pred_hgb_log_peak,
+                "hgb_sqrt_peak": pred_hgb_sqrt_peak,
                 "lstm": pred_lstm,
             }
             available = [
@@ -475,6 +509,65 @@ class AgenteOrquestador:
         else:
             pred_ens = pred_ml
 
+        if isinstance(self._peak_correction, dict) and self._peak_correction.get("enabled"):
+            countries = {str(c).strip().upper() for c in self._peak_correction.get("countries", [])}
+            threshold = float(self._peak_correction.get("threshold_pred", np.inf))
+            factor = float(self._peak_correction.get("factor", 1.0))
+            if iso_a0 in countries and pred_hgb is not None and float(pred_hgb) >= threshold:
+                pred_ens = pred_ens * factor
+
+        if (
+            isinstance(self._residual_correction, dict) and
+            self._residual_correction.get("enabled") and
+            residual_peak is not None
+        ):
+            countries = {
+                str(c).strip().upper()
+                for c in self._residual_correction.get("countries", [])
+            }
+            months_by_country = self._residual_correction.get("seasonal_months_by_country", {})
+            thresholds = self._residual_correction.get("threshold_pred_by_country", {})
+            clip = float(self._residual_correction.get("clip", 0.0))
+            alpha = float(self._residual_correction.get("alpha", 0.0))
+            active_months = {
+                int(m) for m in months_by_country.get(iso_a0, [])
+                if str(m).strip()
+            }
+            threshold = float(thresholds.get(iso_a0, np.inf))
+            if (
+                iso_a0 in countries and
+                int(mes) in active_months and
+                float(pred_ens) >= threshold
+            ):
+                bounded_residual = float(np.clip(float(residual_peak), -clip, clip))
+                pred_ens = max(0.0, pred_ens + alpha * bounded_residual)
+
+        if (
+            isinstance(self._peru_residual_correction, dict) and
+            self._peru_residual_correction.get("enabled") and
+            iso_a0 == "PER" and
+            residual_peru is not None
+        ):
+            regions = {
+                str(r).strip().lower()
+                for r in self._peru_residual_correction.get("regions", [])
+            }
+            months = {
+                int(m) for m in self._peru_residual_correction.get("months", [])
+                if str(m).strip()
+            }
+            threshold = float(self._peru_residual_correction.get("threshold_pred", np.inf))
+            clip = float(self._peru_residual_correction.get("clip", 0.0))
+            alpha = float(self._peru_residual_correction.get("alpha", 0.0))
+            dept_region = self._subregion_peru(adm_1_name)
+            if (
+                dept_region in regions and
+                int(mes) in months and
+                float(pred_ens) >= threshold
+            ):
+                bounded_residual = float(np.clip(float(residual_peru), -clip, clip))
+                pred_ens = max(0.0, pred_ens + alpha * bounded_residual)
+
         result = {
             "prediccion_ml":       round(pred_ml, 4),
             "riesgo_ml":           self.calcular_nivel_riesgo(pred_ml, iso_a0, adm_1_name),
@@ -483,6 +576,10 @@ class AgenteOrquestador:
             "prediccion_country_xgb": round(pred_country_xgb, 4) if pred_country_xgb is not None else None,
             "prediccion_rf":       round(pred_rf, 4) if pred_rf is not None else None,
             "prediccion_hgb":      round(pred_hgb, 4) if pred_hgb is not None else None,
+            "prediccion_hgb_log_peak": round(pred_hgb_log_peak, 4) if pred_hgb_log_peak is not None else None,
+            "prediccion_hgb_sqrt_peak": round(pred_hgb_sqrt_peak, 4) if pred_hgb_sqrt_peak is not None else None,
+            "correccion_residual_peak": round(residual_peak, 4) if residual_peak is not None else None,
+            "correccion_residual_peru": round(residual_peru, 4) if residual_peru is not None else None,
             "prediccion_ensemble": round(pred_ens, 4),
             "riesgo_ensemble":     self.calcular_nivel_riesgo(pred_ens, iso_a0, adm_1_name),
             "features_usadas":     {f: float(v) for f, v in zip(cols_feat, vector)},
